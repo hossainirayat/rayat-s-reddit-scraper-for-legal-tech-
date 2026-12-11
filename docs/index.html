@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Systelligence | Reddit ICP Radar</title>
+  <style>
+    :root { --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --muted: #64748b; --border: #e2e8f0; --accent: #1d2bd8; --green: #16a34a; --amber: #d97706; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+    .container { max-width: 960px; margin: 0 auto; padding: 24px 16px; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
+    h1 { font-size: 1.4rem; margin: 0; }
+    .meta { font-size: 0.85rem; color: var(--muted); }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+    .tab { padding: 6px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); cursor: pointer; font-size: 0.875rem; color: var(--text); }
+    .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    .card-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 0.8rem; }
+    .badge { padding: 2px 8px; border-radius: 4px; font-weight: 600; background: #eef2ff; color: var(--accent); }
+    .badge.listen { background: #fef3c7; color: var(--amber); }
+    .badge.score { background: #dcfce7; color: var(--green); }
+    .title { font-size: 1.05rem; font-weight: 600; margin: 0 0 8px; }
+    .title a { color: var(--text); text-decoration: none; }
+    .title a:hover { text-decoration: underline; }
+    .body { font-size: 0.9rem; color: #334155; margin-bottom: 12px; white-space: pre-wrap; }
+    .comments { background: #f1f5f9; padding: 10px 12px; border-radius: 6px; font-size: 0.82rem; margin-bottom: 12px; }
+    .comments strong { display: block; margin-bottom: 4px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); cursor: pointer; font-size: 0.82rem; text-decoration: none; color: var(--text); }
+    .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn.done { background: #dcfce7; color: var(--green); border-color: #bbf7d0; }
+    .empty { text-align: center; padding: 40px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header><div><h1>Systelligence · Reddit ICP Radar</h1><div class="meta" id="meta">Loading latest scan...</div></div></header>
+    <div class="tabs">
+      <button class="tab active" data-filter="all">All</button>
+      <button class="tab" data-filter="buyer">Buyer Opportunities</button>
+      <button class="tab" data-filter="pain_research">Pain Research (Listen-Only)</button>
+      <button class="tab" data-filter="unreviewed">Unreviewed</button>
+    </div>
+    <div id="list"></div>
+  </div>
+  <script>
+    let allPosts = [], currentFilter = "all";
+    const statusMap = JSON.parse(localStorage.getItem("reddit_radar_status") || "{}");
+    function saveStatus(id, status) { statusMap[id] = status; localStorage.setItem("reddit_radar_status", JSON.stringify(statusMap)); render(); }
+    function copyForAI(post) {
+      const prompt = [`Subreddit: r/${post.subreddit} (${post.mode})`, `Title: ${post.title}`, `URL: ${post.url}`, `Post: ${post.selftext || "(no body)"}`, post.top_comments.length ? `Top replies:\n- ${post.top_comments.join("\n- ")}` : "Top replies: none", `\nDraft a short, casual, human reply in my voice (no links, no hype).`].join("\n\n");
+      navigator.clipboard.writeText(prompt);
+    }
+    function render() {
+      const list = document.getElementById("list");
+      const filtered = allPosts.filter(p => {
+        const st = statusMap[p.id] || "unreviewed";
+        if (currentFilter === "buyer") return p.category === "buyer";
+        if (currentFilter === "pain_research") return p.category === "pain_research";
+        if (currentFilter === "unreviewed") return st === "unreviewed";
+        return true;
+      });
+      if (!filtered.length) { list.innerHTML = `<div class="empty">No matching threads for this filter.</div>`; return; }
+      list.innerHTML = filtered.map(p => {
+        const st = statusMap[p.id] || "unreviewed";
+        const ageHours = Math.max(1, Math.round((Date.now() / 1000 - p.created_utc) / 3600));
+        return `<div class="card"><div class="card-top"><div><span class="badge">r/${p.subreddit}</span> <span class="badge ${p.mode === 'listen_only' ? 'listen' : ''}">${p.mode === 'listen_only' ? 'Listen-Only' : 'Comment'}</span> <span class="badge score">Fit: ${p.fit_score}/10</span></div><span class="meta">${ageHours}h ago · ${p.num_comments} comments</span></div><h2 class="title"><a href="${p.url}" target="_blank" rel="noopener">${p.title}</a></h2>${p.selftext ? `<div class="body">${p.selftext.replace(/</g, "&lt;")}</div>` : ""}${p.top_comments.length ? `<div class="comments"><strong>Existing replies:</strong>${p.top_comments.map(c => `<div>• ${c.replace(/</g, "&lt;")}</div>`).join("")}</div>` : ""}<div class="actions"><a class="btn primary" href="${p.url}" target="_blank" rel="noopener">Open Thread</a><button class="btn" onclick='copyForAI(${JSON.stringify(p).replace(/'/g, "&#39;")})'>Copy for AI</button><button class="btn ${st === 'posted' ? 'done' : ''}" onclick="saveStatus('${p.id}', '${st === 'posted' ? 'unreviewed' : 'posted'}')">${st === 'posted' ? '✓ Posted' : 'Mark Posted'}</button><button class="btn" onclick="saveStatus('${p.id}', 'skipped')">Skip</button></div></div>`;
+      }).join("");
+    }
+    document.querySelectorAll(".tab").forEach(btn => { btn.addEventListener("click", () => { document.querySelectorAll(".tab").forEach(b => b.classList.remove("active")); btn.classList.add("active"); currentFilter = btn.dataset.filter; render(); }); });
+    fetch("data.json").then(r => r.json()).then(data => { allPosts = data.posts || []; document.getElementById("meta").textContent = `Last scan: ${new Date(data.generated_at).toLocaleString()} · ${allPosts.length} matches`; render(); }).catch(() => { document.getElementById("meta").textContent = "Run the scraper once to generate data.json."; });
+  </script>
+</body>
+</html>
